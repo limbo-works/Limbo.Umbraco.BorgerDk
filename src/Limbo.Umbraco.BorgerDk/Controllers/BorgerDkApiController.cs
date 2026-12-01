@@ -9,9 +9,11 @@ using Limbo.Integrations.BorgerDk.Exceptions;
 using Limbo.Umbraco.BorgerDk.Models.Api;
 using Limbo.Umbraco.BorgerDk.Models.Import;
 using Limbo.Umbraco.BorgerDk.Scheduling;
+using Limbo.Umbraco.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Skybrud.Essentials.Strings;
 using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Sync;
@@ -30,17 +32,19 @@ public class BorgerDkApiController : BorgerDkManagementApiControllerBase {
     private readonly BorgerDkImportTaskSettings _importSettings;
     private readonly ILogger<BorgerDkApiController> _logger;
     private readonly IAppPolicyCache _runtimeCache;
+    private readonly TaskHelper _taskHelper;
 
     public BorgerDkApiController(IServerRoleAccessor serverRoleAccessor,
         BorgerDkService borgerDkService,
         BorgerDkImportTaskSettings importSettings,
         ILogger<BorgerDkApiController> logger,
-        AppCaches appCaches) {
+        AppCaches appCaches, TaskHelper taskHelper) {
         _serverRoleAccessor = serverRoleAccessor;
         _borgerDkService = borgerDkService;
         _importSettings = importSettings;
         _logger = logger;
         _runtimeCache = appCaches.RuntimeCache;
+        _taskHelper = taskHelper;
     }
 
     /// <summary>
@@ -55,10 +59,10 @@ public class BorgerDkApiController : BorgerDkManagementApiControllerBase {
     public IActionResult Import() {
 
         // Run a new import
-        ImportJob result = _borgerDkService.Import();
+        BorgerDkImportResult result = _borgerDkService.Import();
 
         // Save the result to the disk
-        _borgerDkService.WriteToLog(result);
+        if (_importSettings.LogResults) _taskHelper.SaveTask(BorgerDkTasks.UpdateArticles, result);
 
         // Return the result for the API
         return Ok(ImportTaskModel.Create(result));

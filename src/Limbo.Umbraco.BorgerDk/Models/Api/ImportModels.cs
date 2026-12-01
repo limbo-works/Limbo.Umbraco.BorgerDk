@@ -1,15 +1,15 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
-using Limbo.Umbraco.BorgerDk.Models.Import;
+using Limbo.Umbraco.Tasks.Models;
+using Limbo.Umbraco.Tasks.Models.Import;
 
 #pragma warning disable 1591
 
 namespace Limbo.Umbraco.BorgerDk.Models.Api;
 
 /// <summary>
-/// API model describing an exception of an <see cref="ImportTaskModel"/>.
+/// API model describing an exception of type <see cref="ImportTaskModel"/>.
 /// </summary>
 public class ImportExceptionModel {
 
@@ -25,7 +25,7 @@ public class ImportExceptionModel {
 }
 
 /// <summary>
-/// API model describing an <see cref="ImportTask"/> or <see cref="ImportJob"/>.
+/// API model describing an <see cref="ITaskItem"/>.
 /// </summary>
 /// <remarks>
 /// <see cref="ImportTask"/> is serialized with Newtonsoft.Json when written to the log on disk, whereas the
@@ -66,9 +66,9 @@ public class ImportTaskModel {
     /// </summary>
     /// <param name="task">The task to be converted.</param>
     /// <returns>An instance of <see cref="ImportTaskModel"/>.</returns>
-    public static ImportTaskModel Create(ImportTask task) {
+    public static ImportTaskModel Create(ITaskItem task) {
         return new ImportTaskModel {
-            Type = task is ImportJob ? "Job" : "Task",
+            Type = task is TaskResult ? "Job" : "Task",
             Name = task.Name,
             Duration = task.Duration?.TotalSeconds,
             Message = task.Message,

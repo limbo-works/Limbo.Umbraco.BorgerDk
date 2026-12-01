@@ -4,7 +4,6 @@ using System.Linq;
 using Limbo.Integrations.BorgerDk;
 using Limbo.Umbraco.BorgerDk.Models;
 using Limbo.Umbraco.BorgerDk.Notifications;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using NPoco;
 using Skybrud.Essentials.Collections.Enumerables.Extensions;
@@ -22,7 +21,6 @@ public partial class BorgerDkService {
 
     private readonly IScopeProvider _scopeProvider;
     private readonly ILogger<BorgerDkService> _logger;
-    private readonly IWebHostEnvironment _webHostEnvironment;
     private readonly IEventAggregator _eventAggregator;
 
     #region Constructors
@@ -30,10 +28,9 @@ public partial class BorgerDkService {
     /// <summary>
     /// Initializes a new instance based on the specified DI dependencies.
     /// </summary>
-    public BorgerDkService(IScopeProvider scopeProvider, ILogger<BorgerDkService> logger, IWebHostEnvironment webHostEnvironment, IEventAggregator eventAggregator) {
+    public BorgerDkService(IScopeProvider scopeProvider, ILogger<BorgerDkService> logger, IEventAggregator eventAggregator) {
         _scopeProvider = scopeProvider;
         _logger = logger;
-        _webHostEnvironment = webHostEnvironment;
         _eventAggregator = eventAggregator;
     }
 

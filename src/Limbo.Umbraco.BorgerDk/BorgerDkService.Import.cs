@@ -1,16 +1,14 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
-using System.Text;
 using Limbo.Integrations.BorgerDk;
 using Limbo.Umbraco.BorgerDk.Models;
 using Limbo.Umbraco.BorgerDk.Models.Import;
+using Limbo.Umbraco.Tasks.Models;
+using Limbo.Umbraco.Tasks.Models.Import;
 using Microsoft.Extensions.Logging;
-using Newtonsoft.Json;
 using Skybrud.Essentials.Strings;
 using Skybrud.Essentials.Strings.Extensions;
-using Umbraco.Cms.Core.Extensions;
 
 namespace Limbo.Umbraco.BorgerDk;
 
@@ -21,51 +19,32 @@ public partial class BorgerDkService {
     /// service, and then only update the articles that are already in our local database, but has a newer version
     /// in the web service.
     /// </summary>
-    /// <returns>An instance of <see cref="ImportJob"/> representing the result of the import.</returns>
-    public ImportJob Import() {
+    /// <returns>An instance of <see cref="BorgerDkImportResult"/> representing the result of the import.</returns>
+    public BorgerDkImportResult Import() {
 
-        ImportJob job = new() { Name = "Importing articles from the Borger.dk web service" };
+        ImportTask job = new() { Name = "Importing articles from the Borger.dk web services" };
 
         job.Start();
 
-        if (!FetchArticleList(job, out Dictionary<string, BorgerDkArticleDescription> fromApi)) return job;
-        if (!FetchArticlesFromDatabase(job, out IReadOnlyList<BorgerDkArticleDto>? fromDb)) return job;
+        FetchArticleList(job, out Dictionary<string, BorgerDkArticleDescription> fromApi);
+        FetchArticlesFromDatabase(job, out IReadOnlyList<BorgerDkArticleDto>? fromDb);
+        SynchronizeArticles(job, fromApi, fromDb ?? []);
 
-        SynchronizeArticles(job, fromApi, fromDb);
+        job.Completed();
 
-        if (job.Status == ImportStatus.Pending) {
-            job.Completed();
-        }
-
-        return job;
+        return new BorgerDkImportResult(job);
 
     }
 
-    /// <summary>
-    /// Writes the log of the specified <paramref name="job"/> to the disk.
-    /// </summary>
-    /// <param name="job">The job.</param>
-    public void WriteToLog(ImportJob job) {
+    private void FetchArticleList(ImportTask job, out Dictionary<string, BorgerDkArticleDescription> articles) {
 
-        string path = Path.Combine($"~/umbraco/Logs/{BorgerDkPackage.Alias}", BorgerDkPackage.Alias, $"{DateTime.UtcNow:yyyyMMddHHmmss}.txt");
-
-        string fullPath = _webHostEnvironment.MapPathContentRoot(path);
-
-        // ReSharper disable once AssignNullToNotNullAttribute
-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        File.AppendAllText(fullPath, JsonConvert.SerializeObject(job), Encoding.UTF8);
-
-    }
-
-    private bool FetchArticleList(ImportJob job, out Dictionary<string, BorgerDkArticleDescription> articles) {
-
-        ImportTask task = job.AddTask("Fetching article list from Borger.dk").Start();
+        TaskItem task = job.AddTask("Fetching article list from Borger.dk").Start();
 
         articles = new Dictionary<string, BorgerDkArticleDescription>();
 
         foreach (BorgerDkEndpoint endpoint in BorgerDkEndpoint.Values) {
 
-            ImportTask endpointTask = task.AddTask($"Fetching articles from {endpoint.Domain}").Start();
+            TaskItem endpointTask = task.AddTask($"Fetching articles from <code>{endpoint.Domain}</code>").Start();
 
             try {
 
@@ -96,17 +75,25 @@ public partial class BorgerDkService {
 
         }
 
-        if (task.Status != ImportStatus.Failed) task.Completed();
-
-        return task.Status != ImportStatus.Failed;
+        task.Completed();
 
     }
 
-    private bool FetchArticlesFromDatabase(ImportJob job, [NotNullWhen(true)] out IReadOnlyList<BorgerDkArticleDto>? result) {
-
-        ImportTask task = job.AddTask("Fetching existing articles from the database").Start();
+    private void FetchArticlesFromDatabase(ImportTask job, [NotNullWhen(true)] out IReadOnlyList<BorgerDkArticleDto>? result) {
 
         result = null;
+
+        // Initialize a new sub-task
+        TaskItem task = job.AddTask("Fetching existing articles from the database");
+
+        // If the job has already failed, we don't need to continue
+        if (job.Status is TaskStatus.Failed) {
+            task.Failed();
+            return;
+        }
+
+        // Start measuring the time it takes to fetch the articles
+        task.Start();
 
         try {
 
@@ -114,30 +101,36 @@ public partial class BorgerDkService {
 
             task.AppendToMessage($"Found {result.Count} {StringUtils.ToPlural("article", result.Count)}").Completed();
 
-            return true;
-
         } catch (Exception ex) {
 
             _logger.LogError(ex, "Failed fetching existing articles for the database.");
 
             task.Failed(ex);
 
-            return false;
-
         }
 
     }
 
-    private void SynchronizeArticles(ImportJob job, Dictionary<string, BorgerDkArticleDescription> fromApi, IReadOnlyList<BorgerDkArticleDto> fromDb) {
+    private void SynchronizeArticles(ImportTask job, Dictionary<string, BorgerDkArticleDescription> fromApi, IReadOnlyList<BorgerDkArticleDto> fromDb) {
 
-        ImportTask task = job.AddTask("Synchronizing articles").Start();
+        // Initialize a new sub-task
+        TaskItem task = job.AddTask("Synchronizing articles").Start();
+
+        // If the job has already failed, we don't need to continue
+        if (job.Status is TaskStatus.Failed) {
+            task.Failed();
+            return;
+        }
+
+        // Start measuring the time it takes to synchronize the articles
+        task.Start();
 
         int updated = 0;
         int skipped = 0;
 
         foreach (BorgerDkArticleDto dto in fromDb) {
 
-            ImportTask articleTask = task.AddTask($"Synchronizing article with unique ID {dto.Id}.").Start();
+            TaskItem articleTask = task.AddTask($"Synchronizing article with unique ID <code>{dto.Id}</code>").Start();
 
             try {
 
@@ -145,7 +138,7 @@ public partial class BorgerDkService {
 
                     if (value.UpdateDate > dto.UpdateDate) {
 
-                        ImportTask fetchTask = articleTask.AddTask("Fetching article content from web service").Start();
+                        TaskItem fetchTask = articleTask.AddTask("Fetching article content from web service").Start();
 
                         BorgerDkArticle article;
 
@@ -153,7 +146,7 @@ public partial class BorgerDkService {
 
                             // Get the endpoint from the domain
                             BorgerDkEndpoint? endpoint = BorgerDkEndpoint.GetFromDomain(dto.Domain);
-                            if (endpoint is null) throw new Exception($"Endpoint with domain '{dto.Domain}' not found.");
+                            if (endpoint is null) throw new Exception($"Endpoint with domain <code>{dto.Domain}</code> not found.");
 
                             // Initialize a new service instance from the endpoint
                             BorgerDkHttpService service = new(endpoint);
@@ -181,7 +174,7 @@ public partial class BorgerDkService {
 
                             Import(article);
 
-                            articleTask.Completed(ImportAction.Updated);
+                            articleTask.SetAction(TaskAction.Updated).Completed();
 
                             updated++;
 
@@ -195,7 +188,8 @@ public partial class BorgerDkService {
 
                         articleTask
                             .AppendToMessage("No changes found ... skipping article.")
-                            .Completed(ImportAction.NotModified);
+                            .SetAction(TaskAction.NotModified)
+                            .Completed();
 
                         skipped++;
 
@@ -205,15 +199,14 @@ public partial class BorgerDkService {
 
                     articleTask
                         .AppendToMessage("Article no longer exists in web service ... ignoring for now.")
-                        .Completed(ImportAction.Deleted);
+                        .SetAction(TaskAction.Deleted)
+                        .Completed();
 
                     skipped++;
 
                 }
 
             } catch (Exception ex) {
-
-                //_logger.Error<BorgerDkService>(ex, "Failed fetching articles for endpoint {Endpoint}.", endpoint.Domain);
 
                 articleTask.Failed(ex);
 
@@ -224,16 +217,15 @@ public partial class BorgerDkService {
         }
 
         // Update the task
-        if (task.Status == ImportStatus.Failed) {
+        if (task.Status == TaskStatus.Failed) {
             task.Stop();
             return;
         }
 
-        List<string> message = new() {
+        List<string> message = [
             $"updated {updated} {StringUtils.ToPlural("article", updated)}",
             $"skipped {skipped} {StringUtils.ToPlural("article", skipped)}"
-        };
-
+        ];
 
         task
             .AppendToMessage(string.Join(" and ", message).FirstCharToUpper())

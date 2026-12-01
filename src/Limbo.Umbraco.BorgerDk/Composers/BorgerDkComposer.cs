@@ -4,6 +4,7 @@ using Limbo.Umbraco.BorgerDk.Manifests;
 using Limbo.Umbraco.BorgerDk.NotificationHandlers;
 using Limbo.Umbraco.BorgerDk.Notifications;
 using Limbo.Umbraco.BorgerDk.Scheduling;
+using Limbo.Umbraco.Tasks.Composing;
 using Microsoft.Extensions.DependencyInjection;
 using Skybrud.Essentials.Umbraco.Composing;
 using Umbraco.Cms.Core.Composing;
@@ -42,8 +43,10 @@ public class BorgerDkComposer : IComposer {
         builder.Services.ConfigureOptions<BorgerDkSwaggerGenOptions>();
 
 
-        // Umbraco 14 removed IManifestFilter - the backoffice assets of this package are declared in
-        // "wwwroot/umbraco-package.json" instead, which Umbraco picks up from App_Plugins automatically.
+        builder
+            .LimboTasks()
+            .AddPackage(BorgerDkTasks.Package)
+            .AddTask(BorgerDkTasks.UpdateArticles);
 
     }
 

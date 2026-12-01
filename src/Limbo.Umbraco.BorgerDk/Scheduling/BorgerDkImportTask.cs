@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Limbo.Umbraco.BorgerDk.Models.Import;
+using Limbo.Umbraco.Tasks;
 using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Services;
@@ -32,32 +34,28 @@ public class BorgerDkImportTask : RecurringHostedServiceBase {
     private readonly ILogger<BorgerDkImportTask> _logger;
     private readonly BorgerDkService _borgerDkService;
     private readonly BorgerDkImportTaskSettings _importSettings;
-    private readonly IRuntimeState _runtimeState;
-    private readonly IServerRoleAccessor _serverRoleAccessor;
     private readonly IKeyValueService _keyValueService;
+    private readonly TaskHelper _taskHelper;
 
     private static TimeSpan HowOftenWeRepeat => TimeSpan.FromMinutes(5);
 
     private static TimeSpan DelayBeforeWeStart => TimeSpan.FromMinutes(5);
 
-    public BorgerDkImportTask(ILogger<BorgerDkImportTask> logger,
+    public BorgerDkImportTask(ILogger<BorgerDkImportTask> logger, TimeProvider timeProvider,
         BorgerDkService borgerDkService,
         BorgerDkImportTaskSettings importSettings,
-        IRuntimeState runtimeState,
-        IServerRoleAccessor serverRoleAccessor,
-        IKeyValueService keyValueService) : base(logger, HowOftenWeRepeat, DelayBeforeWeStart) {
+        IKeyValueService keyValueService, TaskHelper taskHelper) : base(logger, HowOftenWeRepeat, DelayBeforeWeStart, timeProvider) {
         _logger = logger;
         _borgerDkService = borgerDkService;
         _importSettings = importSettings;
-        _runtimeState = runtimeState;
-        _serverRoleAccessor = serverRoleAccessor;
         _keyValueService = keyValueService;
+        _taskHelper = taskHelper;
     }
 
-    public override Task PerformExecuteAsync(object? state) {
+    public override Task PerformExecuteAsync(CancellationToken stoppingToken) {
 
         // Don't do anything if the site is not running.
-        if (_runtimeState.Level != RuntimeLevel.Run) return Task.CompletedTask;
+        if (_taskHelper.RuntimeLevel != RuntimeLevel.Run) return Task.CompletedTask;
 
         switch (_importSettings.State) {
 
@@ -67,7 +65,7 @@ public class BorgerDkImportTask : RecurringHostedServiceBase {
 
             // If the state is set to "Auto", we check the current role of the server
             case BorgerDkImportTaskState.Auto: {
-                ServerRole role = _serverRoleAccessor.CurrentServerRole;
+                ServerRole role = _taskHelper.ServerRole;
                 if (role is ServerRole.Subscriber or ServerRole.Unknown) return Task.CompletedTask;
                 break;
             }
@@ -80,10 +78,10 @@ public class BorgerDkImportTask : RecurringHostedServiceBase {
         }
 
         // Run a new import
-        ImportJob result = _borgerDkService.Import();
+        BorgerDkImportResult result = _borgerDkService.Import();
 
         // Save the result to the disk
-        if (_importSettings.LogResults) _borgerDkService.WriteToLog(result);
+        if (_importSettings.LogResults) _taskHelper.SaveTask(BorgerDkTasks.UpdateArticles, result);
 
         // Make sure we save that the job has run
         _keyValueService.SetValue(LastRunKey, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
