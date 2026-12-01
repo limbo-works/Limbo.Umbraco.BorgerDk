@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Limbo.Integrations.BorgerDk;
 using Limbo.Integrations.BorgerDk.Elements;
 using Limbo.Integrations.BorgerDk.Exceptions;
@@ -13,7 +14,6 @@ using Limbo.Umbraco.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Skybrud.Essentials.Strings;
 using Umbraco.Cms.Core.Cache;
 using Umbraco.Cms.Core.Sync;
@@ -56,13 +56,13 @@ public class BorgerDkApiController : BorgerDkManagementApiControllerBase {
     /// </remarks>
     [HttpPost("import")]
     [ProducesResponseType<ImportTaskModel>(StatusCodes.Status200OK)]
-    public IActionResult Import() {
+    public async Task<IActionResult> Import() {
 
         // Run a new import
         BorgerDkImportResult result = _borgerDkService.Import();
 
         // Save the result to the disk
-        if (_importSettings.LogResults) _taskHelper.SaveTask(BorgerDkTasks.UpdateArticles, result);
+        if (_importSettings.LogResults) await _taskHelper.SaveResult(BorgerDkTasks.UpdateArticles, result);
 
         // Return the result for the API
         return Ok(ImportTaskModel.Create(result));

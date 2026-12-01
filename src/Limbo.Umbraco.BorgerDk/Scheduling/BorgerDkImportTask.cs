@@ -52,21 +52,21 @@ public class BorgerDkImportTask : RecurringHostedServiceBase {
         _taskHelper = taskHelper;
     }
 
-    public override Task PerformExecuteAsync(CancellationToken stoppingToken) {
+    public override async Task PerformExecuteAsync(CancellationToken stoppingToken) {
 
         // Don't do anything if the site is not running.
-        if (_taskHelper.RuntimeLevel != RuntimeLevel.Run) return Task.CompletedTask;
+        if (_taskHelper.RuntimeLevel != RuntimeLevel.Run) return;
 
         switch (_importSettings.State) {
 
             // If the job is disabled, we return right away
             case BorgerDkImportTaskState.Disabled:
-                return Task.CompletedTask;
+                return;
 
             // If the state is set to "Auto", we check the current role of the server
             case BorgerDkImportTaskState.Auto: {
                 ServerRole role = _taskHelper.ServerRole;
-                if (role is ServerRole.Subscriber or ServerRole.Unknown) return Task.CompletedTask;
+                if (role is ServerRole.Subscriber or ServerRole.Unknown) return;
                 break;
             }
 
@@ -74,21 +74,19 @@ public class BorgerDkImportTask : RecurringHostedServiceBase {
 
         if (!ShouldRun()) {
             _logger.LogDebug("Exiting as the Borger.dk import isn't supposed to run yet.");
-            return Task.CompletedTask;
+            return;
         }
 
         // Run a new import
         BorgerDkImportResult result = _borgerDkService.Import();
 
         // Save the result to the disk
-        if (_importSettings.LogResults) _taskHelper.SaveTask(BorgerDkTasks.UpdateArticles, result);
+        if (_importSettings.LogResults) await _taskHelper.SaveResult(BorgerDkTasks.UpdateArticles, result);
 
         // Make sure we save that the job has run
         _keyValueService.SetValue(LastRunKey, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
 
         _logger.LogInformation("Borger.dk import finished with status {Status}.", result.Status);
-
-        return Task.CompletedTask;
 
     }
 
